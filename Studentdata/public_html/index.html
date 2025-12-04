@@ -1,0 +1,198 @@
+The code is correct except for one line causing the reset error; change the reset to use plain DOM. Here is your fixed full file:
+
+```html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <title>Student Database</title>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <!-- jQuery -->
+    <script src="https://ajax.googleapis.com/ajax/libs/jquery/3.5.1/jquery.min.js"></script>
+
+    <!-- JPDB helper file -->
+    <script src="https://login2explore.com/jpdb/resources/js/0.0.3/jpdb-commons.js"></script>
+</head>
+<body>
+<div class="container">
+    <h2>Student Enrollment Form</h2>
+    <form id="stuForm">
+        <div class="form-group">
+            <label for="rollNo">Roll No</label>
+            <input type="number" id="rollNo" onblur="getStu();">
+        </div>
+        <div class="form-group">
+            <label for="fullName">Full Name</label>
+            <input type="text" id="fullName">
+        </div>
+        <div class="form-group">
+            <label for="class">Class</label>
+            <input type="text" id="class">
+        </div>
+        <div class="form-group">
+            <label for="birthDate">Birth Date</label>
+            <input type="date" id="birthDate">
+        </div>
+        <div class="form-group">
+            <label for="address">Address</label>
+            <input type="text" id="address">
+        </div>
+        <div class="form-group">
+            <label for="enrollDate">Enrollment Date</label>
+            <input type="date" id="enrollDate">
+        </div>
+
+        <button type="button" id="save"   onclick="saveStu();">Save</button>
+        <button type="button" id="update" onclick="updateStu();">Update</button>
+        <button type="button" id="reset"  onclick="resetForm();">Reset</button>
+    </form>
+</div>
+
+<script>
+    const jpdbBaseURL = "http://api.login2explore.com:5577";
+    const connToken   = "90934876|-31949258461221858|90959629";
+    const dbName      = "Studentdb";
+    const relName     = "Student-table";
+
+    // ---------- 1. Reset / Initial state ----------
+    function resetForm() {
+    // Safely reset only if the form element exists
+    var form = document.getElementById("stuForm");
+    if (form && typeof form.reset === "function") {
+        form.reset();
+    }
+
+    $("#rollNo").prop("disabled", false);
+    $("#fullName,#class,#birthDate,#address,#enrollDate")
+        .prop("disabled", true);
+
+    $("#save,#update,#reset").prop("disabled", true);
+    $("#rollNo").focus();
+}
+
+
+    window.onload = resetForm;
+
+    // ---------- 2. Build JSON from form + validation ----------
+    function validateForm() {
+        let rollNo     = $("#rollNo").val();
+        let fullName   = $("#fullName").val();
+        let cls        = $("#class").val();
+        let birthDate  = $("#birthDate").val();
+        let address    = $("#address").val();
+        let enrollDate = $("#enrollDate").val();
+
+        if (rollNo === "" || fullName === "" || cls === "" ||
+            birthDate === "" || address === "" || enrollDate === "") {
+            alert("All fields are required.");
+            return "";
+        }
+
+        let jsonObj = {
+            rollNo: rollNo,
+            fullName: fullName,
+            class: cls,
+            birthDate: birthDate,
+            address: address,
+            enrollDate: enrollDate
+        };
+        return JSON.stringify(jsonObj);
+    }
+
+    // ---------- 3. Check if Roll No exists (GET_BY_KEY) ----------
+    function getStu() {
+        let roll = $("#rollNo").val();
+        if (roll === "") {
+            return;
+        }
+
+        let keyJson = JSON.stringify({ rollNo: roll });
+        let getReq  = createGET_BY_KEYRequest(connToken, dbName, relName, keyJson);
+
+        jQuery.ajaxSetup({async: false});
+        let res = executeCommandAtGivenBaseUrl(getReq, jpdbBaseURL, "/api/irl");
+        jQuery.ajaxSetup({async: true});
+
+        if (res.status === 400) {
+            // ----- New record (Roll No not found) -----
+            $("#fullName,#class,#birthDate,#address,#enrollDate")
+                .prop("disabled", false);
+
+            $("#save,#reset").prop("disabled", false);
+            $("#update").prop("disabled", true);
+
+            $("#rollNo").prop("disabled", true);
+            $("#fullName").focus();
+        } else if (res.status === 200) {
+            // ----- Existing record (Roll No found) -----
+            let dataObj = JSON.parse(res.data);
+            let record  = dataObj.record;
+
+            $("#fullName").val(record.fullName);
+            $("#class").val(record.class);
+            $("#birthDate").val(record.birthDate);
+            $("#address").val(record.address);
+            $("#enrollDate").val(record.enrollDate);
+
+            // store rec_no for update
+            localStorage.setItem("recno", dataObj.rec_no);
+
+            $("#fullName,#class,#birthDate,#address,#enrollDate")
+                .prop("disabled", false);
+
+            $("#save").prop("disabled", true);
+            $("#update,#reset").prop("disabled", false);
+            $("#rollNo").prop("disabled", true);
+            $("#fullName").focus();
+        } else {
+            alert("Error while fetching data: " + res.status);
+            resetForm();
+        }
+    }
+
+    // ---------- 4. Save new student (PUT) ----------
+    function saveStu() {
+        let jsonStr = validateForm();
+        if (jsonStr === "") {
+            return;
+        }
+
+        let putReq = createPUTRequest(connToken, jsonStr, dbName, relName);
+
+        jQuery.ajaxSetup({async: false});
+        let res = executeCommandAtGivenBaseUrl(putReq, jpdbBaseURL, "/api/iml");
+        jQuery.ajaxSetup({async: true});
+
+        alert("Student saved. Status: " + res.status);
+        resetForm();
+    }
+
+    // ---------- 5. Update existing student (UPDATE) ----------
+    function updateStu() {
+        let jsonStr = validateForm();
+        if (jsonStr === "") {
+            return;
+        }
+
+        let recNo = localStorage.getItem("recno");
+        if (!recNo) {
+            alert("No record number found. Search a Roll No first.");
+            resetForm();
+            return;
+        }
+
+        let updateReq = createUPDATERecordRequest(
+            connToken, jsonStr, dbName, relName, recNo
+        );
+
+        jQuery.ajaxSetup({async: false});
+        let res = executeCommandAtGivenBaseUrl(updateReq, jpdbBaseURL, "/api/iml");
+        jQuery.ajaxSetup({async: true});
+
+        alert("Student updated. Status: " + res.status);
+        resetForm();
+    }
+</script>
+</body>
+</html>
